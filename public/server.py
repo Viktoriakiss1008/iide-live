@@ -4,12 +4,49 @@ import os
 import re
 import urllib.parse
 import urllib.request
+from urllib.error import HTTPError, URLError
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DATA_FILE = Path(os.environ.get("IIDE_DATA_FILE", ROOT / ".server-data" / "trips.json"))
 DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
+SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
+
+
+def has_supabase_storage():
+    if bool(SUPABASE_URL) != bool(SUPABASE_ANON_KEY):
+        raise RuntimeError("Both SUPABASE_URL and SUPABASE_ANON_KEY must be configured")
+    return bool(SUPABASE_URL)
+
+
+def supabase_request(method, endpoint, body=None, prefer=None):
+    if not has_supabase_storage():
+        raise RuntimeError("Supabase storage is not configured")
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+    headers = {
+        "apikey": SUPABASE_ANON_KEY,
+        "Authorization": f"Bearer {SUPABASE_ANON_KEY}",
+        "Accept": "application/json",
+    }
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    if prefer:
+        headers["Prefer"] = prefer
+    request = urllib.request.Request(
+        f"{SUPABASE_URL}/rest/v1/{endpoint}",
+        data=data,
+        headers=headers,
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            response_body = response.read()
+    except (HTTPError, URLError, TimeoutError) as error:
+        detail = error.read().decode("utf-8", errors="replace") if isinstance(error, HTTPError) else str(error)
+        raise RuntimeError(f"Supabase request failed: {detail}") from error
+    return json.loads(response_body.decode("utf-8")) if response_body else None
 TELEGRAM_CHANNEL = "IT_2026_stydentka"
 
 
@@ -77,6 +114,10 @@ def fetch_telegram_posts(channel):
 
 
 def read_trips():
+    if has_supabase_storage():
+        rows = supabase_request("GET", "trips?select=trip&order=updated_at.desc") or []
+        return [row["trip"] for row in rows]
+
     try:
         if not DATA_FILE.exists():
             DATA_FILE.write_text("[]", encoding="utf-8")
@@ -90,6 +131,28 @@ def write_trips(trips):
     temp = DATA_FILE.with_suffix(".tmp")
     temp.write_text(json.dumps(trips, ensure_ascii=False), encoding="utf-8")
     temp.replace(DATA_FILE)
+
+
+def save_trip(trip):
+    if has_supabase_storage():
+        supabase_request(
+            "POST",
+            "trips?on_conflict=id",
+            [{"id": trip["id"], "trip": trip}],
+            prefer="resolution=merge-duplicates,return=minimal",
+        )
+        return
+    trips = [item for item in read_trips() if item.get("id") != trip["id"]]
+    trips.append(trip)
+    write_trips(trips)
+
+
+def delete_trip(trip_id):
+    if has_supabase_storage():
+        query = urllib.parse.urlencode({"id": f"eq.{trip_id}"})
+        supabase_request("DELETE", f"trips?{query}", prefer="return=minimal")
+        return
+    write_trips([item for item in read_trips() if item.get("id") != trip_id])
 
 
 class IideHandler(SimpleHTTPRequestHandler):
@@ -116,7 +179,10 @@ class IideHandler(SimpleHTTPRequestHandler):
         if path == "/api/health":
             self.send_json(200, {"ok": True, "service": "iide"})
         elif path == "/api/trips":
-            self.send_json(200, read_trips())
+            try:
+                self.send_json(200, read_trips())
+            except Exception as error:
+                self.send_json(502, {"error": str(error)})
         elif path == "/api/telegram":
             try:
                 self.send_json(200, fetch_telegram_posts(TELEGRAM_CHANNEL))
@@ -147,9 +213,11 @@ class IideHandler(SimpleHTTPRequestHandler):
             self.send_json(400, {"error": "Route and next stop are required"})
             return
 
-        trips = [item for item in read_trips() if item.get("id") != trip_id]
-        trips.append(trip)
-        write_trips(trips)
+        try:
+            save_trip(trip)
+        except Exception as error:
+            self.send_json(502, {"error": str(error)})
+            return
         self.send_json(200, {"ok": True, "trip": trip})
 
     def do_DELETE(self):
@@ -160,8 +228,11 @@ class IideHandler(SimpleHTTPRequestHandler):
             return
 
         trip_id = urllib.parse.unquote(path[len(prefix):])
-        trips = [item for item in read_trips() if item.get("id") != trip_id]
-        write_trips(trips)
+        try:
+            delete_trip(trip_id)
+        except Exception as error:
+            self.send_json(502, {"error": str(error)})
+            return
         self.send_json(200, {"ok": True})
 
 
