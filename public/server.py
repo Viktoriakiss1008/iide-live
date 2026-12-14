@@ -1,12 +1,79 @@
 import json
+import html
 import os
+import re
 import urllib.parse
+import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DATA_FILE = Path(os.environ.get("IIDE_DATA_FILE", ROOT / ".server-data" / "trips.json"))
 DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+TELEGRAM_CHANNEL = "IT_2026_stydentka"
+
+
+def parse_compact_number(value):
+    cleaned = value.strip().replace(" ", "").replace(",", "").upper()
+    multiplier = 1
+    if cleaned.endswith("K"):
+        cleaned, multiplier = cleaned[:-1], 1000
+    elif cleaned.endswith("M"):
+        cleaned, multiplier = cleaned[:-1], 1000000
+    elif cleaned.endswith("B"):
+        cleaned, multiplier = cleaned[:-1], 1000000000
+    try:
+        return int(float(cleaned) * multiplier)
+    except ValueError:
+        return 0
+
+
+def fetch_telegram_posts(channel):
+    request = urllib.request.Request(
+        f"https://t.me/s/{urllib.parse.quote(channel)}",
+        headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "uk-UA,en;q=0.8"},
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        source = response.read().decode("utf-8", errors="replace")
+
+    title_match = re.search(r"<title>(.*?)\s*[–-]\s*Telegram</title>", source)
+    title = html.unescape(title_match.group(1)).strip() if title_match else channel
+    posts = []
+    for wrap in re.split(r'<div class="tgme_widget_message_wrap[^"]*"', source)[1:]:
+        post_match = re.search(r'data-post="([^"/]+/(\d+))"', wrap)
+        if not post_match:
+            continue
+        post_id, post_number = post_match.groups()
+        views_match = re.search(
+            r'<span class="tgme_widget_message_views">([\d.,KMB]+)</span>', wrap
+        )
+        date_match = re.search(r'<time datetime="([^"]+)"', wrap)
+        reaction_values = re.findall(
+            r'<span class="tgme_reaction">.*?<b[^>]*>.*?</b>.*?(\d[\d.,]*)</span>',
+            wrap,
+            flags=re.DOTALL,
+        )
+        text_match = re.search(
+            r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>\s*</div>',
+            wrap,
+            flags=re.DOTALL,
+        )
+        if text_match:
+            text = re.sub(r"<br\s*/?>", " ", text_match.group(1))
+            text = html.unescape(re.sub(r"<[^>]+>", " ", text))
+            text = re.sub(r"\s+", " ", text).strip()
+        else:
+            text = f"Допис #{post_number}"
+        posts.append({
+            "id": post_id,
+            "title": text[:100] if text else f"Допис #{post_number}",
+            "date": date_match.group(1)[:10] if date_match else "",
+            "views": parse_compact_number(views_match.group(1)) if views_match else 0,
+            "reactions": sum(parse_compact_number(value) for value in reaction_values),
+            "clicks": 0,
+        })
+
+    return {"channel": channel, "title": title, "posts": posts}
 
 
 def read_trips():
@@ -50,6 +117,11 @@ class IideHandler(SimpleHTTPRequestHandler):
             self.send_json(200, {"ok": True, "service": "iide"})
         elif path == "/api/trips":
             self.send_json(200, read_trips())
+        elif path == "/api/telegram":
+            try:
+                self.send_json(200, fetch_telegram_posts(TELEGRAM_CHANNEL))
+            except Exception as error:
+                self.send_json(502, {"error": f"Не вдалося отримати дані Telegram: {error}"})
         else:
             super().do_GET()
 
