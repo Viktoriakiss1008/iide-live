@@ -12,12 +12,12 @@ ROOT = Path(__file__).resolve().parent
 DATA_FILE = Path(os.environ.get("IIDE_DATA_FILE", ROOT / ".server-data" / "trips.json"))
 DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
-SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
+SUPABASE_PUBLISHABLE_KEY = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
 
 
 def has_supabase_storage():
-    if bool(SUPABASE_URL) != bool(SUPABASE_ANON_KEY):
-        raise RuntimeError("Both SUPABASE_URL and SUPABASE_ANON_KEY must be configured")
+    if bool(SUPABASE_URL) != bool(SUPABASE_PUBLISHABLE_KEY):
+        raise RuntimeError("Both SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be configured")
     return bool(SUPABASE_URL)
 
 
@@ -26,8 +26,7 @@ def supabase_request(method, endpoint, body=None, prefer=None):
         raise RuntimeError("Supabase storage is not configured")
     data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
     headers = {
-        "apikey": SUPABASE_ANON_KEY,
-        "Authorization": f"Bearer {SUPABASE_ANON_KEY}",
+        "apikey": SUPABASE_PUBLISHABLE_KEY,
         "Accept": "application/json",
     }
     if body is not None:
