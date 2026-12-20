@@ -14,6 +14,18 @@ let channels = readChannels();
 let activeChannel = readActiveChannel();
 let postsCache = readPostsCache();
 
+function privateHashData() {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const channelList = params.get('channels');
+  if (!channelList) return null;
+  const privateChannels = channelList.split(',')
+    .map((channel) => channel.trim())
+    .filter((channel) => isValidChannel(channel));
+  return privateChannels.length
+    ? { channels: [...new Set(privateChannels)], active: params.get('active') }
+    : null;
+}
+
 function safeParse(key, fallback) {
   try {
     return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback;
@@ -23,6 +35,8 @@ function safeParse(key, fallback) {
 }
 
 function readChannels() {
+  const privateData = privateHashData();
+  if (privateData) return privateData.channels;
   const stored = safeParse(CHANNELS_KEY, DEFAULT_CHANNELS);
   const validChannels = Array.isArray(stored)
     ? [...new Set(stored.filter((channel) => isValidChannel(channel)))]
@@ -31,6 +45,8 @@ function readChannels() {
 }
 
 function readActiveChannel() {
+  const privateData = privateHashData();
+  if (privateData && privateData.channels.includes(privateData.active)) return privateData.active;
   const stored = localStorage.getItem(ACTIVE_CHANNEL_KEY);
   return stored && channels.includes(stored) ? stored : channels[0] || null;
 }
@@ -339,6 +355,30 @@ document.querySelector('#share-app').addEventListener('click', async () => {
   }
 });
 
+document.querySelector('#share-private').addEventListener('click', async () => {
+  if (!channels.length) {
+    showToast('Спочатку додайте хоча б один канал.');
+    return;
+  }
+  const privateHash = new URLSearchParams({
+    channels: channels.join(','),
+    active: activeChannel || channels[0]
+  }).toString();
+  const privateUrl = `${window.location.origin}${window.location.pathname}#${privateHash}`;
+  try {
+    await navigator.clipboard.writeText(privateUrl);
+    showToast('Приватне посилання скопійовано.');
+  } catch {
+    const input = document.createElement('textarea');
+    input.value = privateUrl;
+    document.body.append(input);
+    input.select();
+    document.execCommand('copy');
+    input.remove();
+    showToast('Приватне посилання скопійовано.');
+  }
+});
+
 document.querySelector('#refresh-channel').addEventListener('click', () => {
   fetchChannelPosts(activeChannel);
 });
@@ -371,5 +411,6 @@ if (!channels.includes(activeChannel)) {
   persistChannelState();
 }
 
+if (privateHashData()) persistChannelState();
 render();
 if (activeChannel) fetchChannelPosts(activeChannel);
