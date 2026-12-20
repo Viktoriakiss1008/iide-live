@@ -1,7 +1,7 @@
 const CHANNELS_KEY = 'telegram-channels-v1';
 const ACTIVE_CHANNEL_KEY = 'telegram-active-channel-v1';
 const POSTS_CACHE_KEY = 'telegram-channel-posts-v1';
-const DEFAULT_CHANNELS = ['IT_2026_stydentka', 'music_ua_viktos'];
+const DEFAULT_CHANNELS = [];
 
 const rangeButtons = document.querySelectorAll('.range-button');
 const channelSelect = document.querySelector('#channel-select');
@@ -27,12 +27,12 @@ function readChannels() {
   const validChannels = Array.isArray(stored)
     ? [...new Set(stored.filter((channel) => isValidChannel(channel)))]
     : [...DEFAULT_CHANNELS];
-  return validChannels.length ? validChannels : [...DEFAULT_CHANNELS];
+  return validChannels;
 }
 
 function readActiveChannel() {
   const stored = localStorage.getItem(ACTIVE_CHANNEL_KEY);
-  return stored && isValidChannel(stored) ? stored : channels[0];
+  return stored && channels.includes(stored) ? stored : channels[0] || null;
 }
 
 function readPostsCache() {
@@ -89,11 +89,16 @@ function renderChannelSelector() {
     option.selected = channel === activeChannel;
     channelSelect.append(option);
   });
-  document.querySelector('#channel-name').textContent = `@${activeChannel}`;
-  document.title = `@${activeChannel} — аналітика`;
+  const currentName = document.querySelector('#channel-name');
+  const deleteButton = document.querySelector('#delete-channel');
+  currentName.textContent = activeChannel ? `@${activeChannel}` : 'Канали не додано';
+  document.title = activeChannel ? `@${activeChannel} — аналітика` : 'Telegram аналітика';
+  deleteButton.disabled = !activeChannel;
+  deleteButton.style.opacity = activeChannel ? '' : '0.45';
 }
 
 async function fetchChannelPosts(channel = activeChannel) {
+  if (!channel) return;
   const refreshButton = document.querySelector('#refresh-channel');
   refreshButton.disabled = true;
   refreshButton.style.opacity = '0.65';
@@ -307,6 +312,33 @@ channelSelect.addEventListener('change', () => {
   fetchChannelPosts(activeChannel);
 });
 
+document.querySelector('#delete-channel').addEventListener('click', () => {
+  if (!activeChannel) return;
+  if (!window.confirm(`Видалити @${activeChannel} зі свого списку?`)) return;
+  channels = channels.filter((channel) => channel !== activeChannel);
+  delete postsCache[activeChannel];
+  activeChannel = channels[0] || null;
+  persistChannelState();
+  render();
+  showToast('Канал видалено зі свого списку.');
+});
+
+document.querySelector('#share-app').addEventListener('click', async () => {
+  const shareUrl = `${window.location.origin}${window.location.pathname}`;
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    showToast('Посилання застосунку скопійовано.');
+  } catch {
+    const input = document.createElement('textarea');
+    input.value = shareUrl;
+    document.body.append(input);
+    input.select();
+    document.execCommand('copy');
+    input.remove();
+    showToast('Посилання застосунку скопійовано.');
+  }
+});
+
 document.querySelector('#refresh-channel').addEventListener('click', () => {
   fetchChannelPosts(activeChannel);
 });
@@ -335,9 +367,9 @@ channelForm.addEventListener('submit', (event) => {
 });
 
 if (!channels.includes(activeChannel)) {
-  activeChannel = channels[0];
+  activeChannel = channels[0] || null;
   persistChannelState();
 }
 
 render();
-fetchChannelPosts(activeChannel);
+if (activeChannel) fetchChannelPosts(activeChannel);
