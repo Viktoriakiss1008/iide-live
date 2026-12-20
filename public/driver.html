@@ -34,6 +34,8 @@
         <select id="route-template" name="routeTemplate">
           <option value="">Інший маршрут — завантажити фото</option>
           <option value="klevan-rivne">Клевань — Рівне</option>
+          <option value="rivnen-direction">Рівненський напрям</option>
+          <option value="obariv">Обарів</option>
         </select>
       </label>
       <label>
@@ -51,8 +53,8 @@
         </label>
       </div>
       <label>
-        <span>Наступна зупинка</span>
-        <input id="next-stop" name="nextStop" type="text" placeholder="Наприклад, Залізничний вокзал" maxlength="70" required>
+        <span>Зупинка / село / селище / місце</span>
+        <input id="next-stop" name="nextStop" type="text" placeholder="Наприклад, село Обарів або Залізничний вокзал" maxlength="70" required>
       </label>
       <div class="photo-uploader" id="photo-uploader">
         <label>
@@ -79,6 +81,10 @@
           </select>
         </label>
       </div>
+      <label>
+        <span>Точний час прибуття до зупинки</span>
+        <input id="arrival-time" name="arrivalTime" type="time">
+      </label>
       <button class="publish-button" type="submit">Оновити час прибуття <span aria-hidden="true">→</span></button>
       <p class="driver-message" id="driver-message" role="status" aria-live="polite"></p>
     </form>
