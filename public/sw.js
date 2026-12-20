@@ -1,9 +1,13 @@
-const CACHE_NAME = 'minibus-live-board-v3';
+const CACHE_NAME = 'minibus-live-board-v4';
 const APP_FILES = [
   './index.html',
   './driver.html',
   './board.js',
   './driver.js',
+  './route-data.js',
+  './route-parser.js',
+  './routes/klevan-rivne-route.png',
+  './routes/klevan-rivne-schedule.png',
   './tracker.html',
   './styles.css',
   './app.js',
