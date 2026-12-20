@@ -1,44 +1,126 @@
-const STORAGE_KEY = 'telegram-aggregate-analytics-v1';
-const rangeButtons = document.querySelectorAll('.range-button');
-const postDialog = document.querySelector('#post-dialog');
-const postForm = document.querySelector('#post-form');
-const toast = document.querySelector('#toast');
-let selectedRange = 7;
-let posts = [];
+const CHANNELS_KEY = 'telegram-channels-v1';
+const ACTIVE_CHANNEL_KEY = 'telegram-active-channel-v1';
+const POSTS_CACHE_KEY = 'telegram-channel-posts-v1';
+const DEFAULT_CHANNELS = ['IT_2026_stydentka', 'music_ua_viktos'];
 
-async function fetchChannelPosts() {
+const rangeButtons = document.querySelectorAll('.range-button');
+const channelSelect = document.querySelector('#channel-select');
+const channelDialog = document.querySelector('#channel-dialog');
+const channelForm = document.querySelector('#channel-form');
+const toast = document.querySelector('#toast');
+
+let selectedRange = 7;
+let channels = readChannels();
+let activeChannel = readActiveChannel();
+let postsCache = readPostsCache();
+
+function safeParse(key, fallback) {
   try {
-    const response = await fetch('/api/telegram', { cache: 'no-store' });
+    return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readChannels() {
+  const stored = safeParse(CHANNELS_KEY, DEFAULT_CHANNELS);
+  const validChannels = Array.isArray(stored)
+    ? [...new Set(stored.filter((channel) => isValidChannel(channel)))]
+    : [...DEFAULT_CHANNELS];
+  return validChannels.length ? validChannels : [...DEFAULT_CHANNELS];
+}
+
+function readActiveChannel() {
+  const stored = localStorage.getItem(ACTIVE_CHANNEL_KEY);
+  return stored && isValidChannel(stored) ? stored : channels[0];
+}
+
+function readPostsCache() {
+  const stored = safeParse(POSTS_CACHE_KEY, {});
+  return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+}
+
+function isValidChannel(value) {
+  return /^[A-Za-z0-9_]{5,32}$/.test(String(value || ''));
+}
+
+function normalizeChannelLink(value) {
+  let raw = String(value || '').trim();
+  if (!raw) throw new Error('Введіть посилання на канал.');
+  const usernameOnly = raw.startsWith('@');
+  if (usernameOnly) raw = raw.slice(1);
+  if (usernameOnly || /^[A-Za-z0-9_]{5,32}$/.test(raw)) return raw;
+
+  let parsed;
+  try {
+    parsed = new URL(raw.includes('://') ? raw : `https://${raw}`);
+  } catch {
+    parsed = null;
+  }
+
+  if (parsed && ['t.me', 'www.t.me', 'telegram.me', 'www.telegram.me'].includes(parsed.hostname.toLowerCase())) {
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    raw = parts[0]?.toLowerCase() === 's' ? parts[1] || '' : parts[0] || '';
+  } else if (parsed && parsed.hostname) {
+    throw new Error('Підтримуються лише посилання t.me або telegram.me.');
+  } else {
+    raw = raw.split('/')[0];
+  }
+
+  raw = raw.replace(/^@/, '').split('?')[0].split('#')[0];
+  if (!isValidChannel(raw)) {
+    throw new Error('Введіть коректне посилання на публічний канал Telegram.');
+  }
+  return raw;
+}
+
+function persistChannelState() {
+  localStorage.setItem(CHANNELS_KEY, JSON.stringify(channels));
+  localStorage.setItem(ACTIVE_CHANNEL_KEY, activeChannel);
+  localStorage.setItem(POSTS_CACHE_KEY, JSON.stringify(postsCache));
+}
+
+function renderChannelSelector() {
+  channelSelect.replaceChildren();
+  channels.forEach((channel) => {
+    const option = document.createElement('option');
+    option.value = channel;
+    option.textContent = `@${channel}`;
+    option.selected = channel === activeChannel;
+    channelSelect.append(option);
+  });
+  document.querySelector('#channel-name').textContent = `@${activeChannel}`;
+  document.title = `@${activeChannel} — аналітика`;
+}
+
+async function fetchChannelPosts(channel = activeChannel) {
+  const refreshButton = document.querySelector('#refresh-channel');
+  refreshButton.disabled = true;
+  refreshButton.style.opacity = '0.65';
+  try {
+    const response = await fetch(`/api/telegram?channel=${encodeURIComponent(channel)}`, { cache: 'no-store' });
     if (!response.ok) {
       const error = await response.json();
       throw new Error(error.error || `статус ${response.status}`);
     }
     const data = await response.json();
-    if (!Array.isArray(data.posts) || data.posts.length === 0) {
-      throw new Error('Публічні дописи каналу не знайдено.');
-    }
-    posts = data.posts;
-    document.querySelector('#channel-name').textContent = `@${data.channel}`;
-    document.title = `${data.title} — аналітика`;
-    persistPosts();
+    if (!Array.isArray(data.posts)) throw new Error('Telegram повернув некоректні дані.');
+    postsCache[channel] = data.posts;
+    persistChannelState();
     render();
-    showToast(`Дані каналу оновлено: ${posts.length} дописів.`);
+    showToast(`Дані @${channel} оновлено: ${data.posts.length} дописів.`);
   } catch (error) {
-    showToast(error.message);
+    const cached = postsCache[channel];
+    if (Array.isArray(cached) && cached.length) {
+      render();
+      showToast(`Показано збережені дані. ${error.message}`);
+    } else {
+      showToast(error.message);
+    }
+  } finally {
+    refreshButton.disabled = false;
+    refreshButton.style.opacity = '';
   }
-}
-
-function readPosts() {
-  try {
-    posts = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-  } catch {
-    posts = [];
-  }
-  if (!Array.isArray(posts)) posts = [];
-}
-
-function persistPosts() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(posts));
 }
 
 function isoDaysAgo(days) {
@@ -55,19 +137,21 @@ function formatNumber(value) {
 function showToast(message) {
   toast.textContent = message;
   toast.classList.add('show');
-  window.setTimeout(() => toast.classList.remove('show'), 2200);
+  window.clearTimeout(showToast.timer);
+  showToast.timer = window.setTimeout(() => toast.classList.remove('show'), 2600);
 }
 
 function postsInRange() {
   const cutoff = new Date();
   cutoff.setHours(0, 0, 0, 0);
   cutoff.setDate(cutoff.getDate() - selectedRange + 1);
-  return posts
-    .filter((post) => new Date(`${post.date}T12:00:00`) >= cutoff)
+  return (postsCache[activeChannel] || [])
+    .filter((post) => post.date && new Date(`${post.date}T12:00:00`) >= cutoff)
     .sort((a, b) => b.date.localeCompare(a.date));
 }
 
 function render() {
+  renderChannelSelector();
   const filtered = postsInRange();
   const views = filtered.reduce((sum, post) => sum + Number(post.views || 0), 0);
   const reactions = filtered.reduce((sum, post) => sum + Number(post.reactions || 0), 0);
@@ -105,13 +189,13 @@ function renderChart(filtered) {
     line.setAttribute('x2', width - right);
     line.setAttribute('y1', y);
     line.setAttribute('y2', y);
-    line.setAttribute('stroke', 'rgba(255,255,255,.07)');
+    line.setAttribute('stroke', 'rgba(255,255,255,.09)');
     svg.append(line);
 
     const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     label.setAttribute('x', 0);
     label.setAttribute('y', y + 4);
-    label.setAttribute('fill', '#98a5bd');
+    label.setAttribute('fill', '#bbaec7');
     label.setAttribute('font-size', '11');
     label.textContent = formatNumber(Math.round(max - (max / 4) * index));
     svg.append(label);
@@ -127,15 +211,14 @@ function renderChart(filtered) {
 
   if (points.length > 1) {
     const area = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    const linePoints = points.map(([x, y]) => `${x},${y}`).join(' ');
     area.setAttribute('d', `M ${points[0][0]},${top + chartHeight} L ${points.map(([x, y]) => `${x},${y}`).join(' L ')} L ${points.at(-1)[0]},${top + chartHeight} Z`);
-    area.setAttribute('fill', 'rgba(90,165,255,.12)');
+    area.setAttribute('fill', 'rgba(197,72,255,.15)');
     svg.append(area);
 
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-    line.setAttribute('points', linePoints);
+    line.setAttribute('points', points.map(([x, y]) => `${x},${y}`).join(' '));
     line.setAttribute('fill', 'none');
-    line.setAttribute('stroke', '#5aa5ff');
+    line.setAttribute('stroke', '#c548ff');
     line.setAttribute('stroke-width', '4');
     line.setAttribute('stroke-linecap', 'round');
     line.setAttribute('stroke-linejoin', 'round');
@@ -147,8 +230,8 @@ function renderChart(filtered) {
     dot.setAttribute('cx', x);
     dot.setAttribute('cy', y);
     dot.setAttribute('r', '5');
-    dot.setAttribute('fill', '#66d9d1');
-    dot.setAttribute('stroke', '#17233a');
+    dot.setAttribute('fill', '#ff61cb');
+    dot.setAttribute('stroke', '#180a29');
     dot.setAttribute('stroke-width', '3');
     svg.append(dot);
 
@@ -156,7 +239,7 @@ function renderChart(filtered) {
       const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       label.setAttribute('x', x);
       label.setAttribute('y', height - 8);
-      label.setAttribute('fill', '#98a5bd');
+      label.setAttribute('fill', '#bbaec7');
       label.setAttribute('font-size', '11');
       label.setAttribute('text-anchor', index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle');
       const date = new Date(`${values[index].date}T12:00:00`);
@@ -217,31 +300,44 @@ rangeButtons.forEach((button) => {
   });
 });
 
-document.querySelector('#add-post').addEventListener('click', () => {
-  fetchChannelPosts();
-});
-
-document.querySelector('#close-dialog').addEventListener('click', () => postDialog.close());
-
-postForm.addEventListener('submit', (event) => {
-  event.preventDefault();
-  const post = {
-    id: crypto.randomUUID(),
-    title: document.querySelector('#post-title').value.trim(),
-    date: document.querySelector('#post-date').value,
-    views: Number(document.querySelector('#post-views').value),
-    reactions: Number(document.querySelector('#post-reactions').value),
-    clicks: Number(document.querySelector('#post-clicks').value)
-  };
-  if (!post.title) return;
-  posts.push(post);
-  persistPosts();
-  postForm.reset();
-  postDialog.close();
+channelSelect.addEventListener('change', () => {
+  activeChannel = channelSelect.value;
+  persistChannelState();
   render();
-  showToast('Показники допису збережено.');
+  fetchChannelPosts(activeChannel);
 });
 
-readPosts();
+document.querySelector('#refresh-channel').addEventListener('click', () => {
+  fetchChannelPosts(activeChannel);
+});
+
+document.querySelector('#open-channel-dialog').addEventListener('click', () => {
+  channelDialog.showModal();
+  document.querySelector('#channel-link').focus();
+});
+
+document.querySelector('#close-channel-dialog').addEventListener('click', () => channelDialog.close());
+
+channelForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  try {
+    const channel = normalizeChannelLink(document.querySelector('#channel-link').value);
+    if (!channels.includes(channel)) channels.push(channel);
+    activeChannel = channel;
+    persistChannelState();
+    channelForm.reset();
+    channelDialog.close();
+    render();
+    fetchChannelPosts(channel);
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+if (!channels.includes(activeChannel)) {
+  activeChannel = channels[0];
+  persistChannelState();
+}
+
 render();
-fetchChannelPosts();
+fetchChannelPosts(activeChannel);
