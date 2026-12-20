@@ -141,6 +141,12 @@ h2 { margin-top: 4px; font-size: 1.08rem; }
   color: var(--violet-light);
 }
 
+.danger-button {
+  border-color: rgba(255, 120, 150, 0.28);
+  background: rgba(255, 84, 128, 0.09);
+  color: #ffb1c4;
+}
+
 .privacy-note {
   display: grid;
   gap: 4px;
