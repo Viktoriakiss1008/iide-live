@@ -35,6 +35,18 @@ function formatClock(date) {
   return new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit' }).format(date);
 }
 
+function minutesUntilClockTime(time) {
+  if (!time) return null;
+  const [hours, minutes] = time.split(':').map(Number);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+  const now = new Date();
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const targetMinutes = hours * 60 + minutes;
+  let difference = targetMinutes - currentMinutes;
+  if (difference < 0) difference += 24 * 60;
+  return difference;
+}
+
 function createTextElement(tagName, className, text) {
   const element = document.createElement(tagName);
   element.className = className;
@@ -85,17 +97,22 @@ function createCatalogCard(route) {
 
   const links = document.createElement('div');
   links.className = 'route-card-links';
-  const routePhotoLink = document.createElement('a');
-  routePhotoLink.href = route.photo;
-  routePhotoLink.target = '_blank';
-  routePhotoLink.rel = 'noopener';
-  routePhotoLink.textContent = 'Карта маршруту';
-  const schedulePhotoLink = document.createElement('a');
-  schedulePhotoLink.href = route.schedulePhoto;
-  schedulePhotoLink.target = '_blank';
-  schedulePhotoLink.rel = 'noopener';
-  schedulePhotoLink.textContent = 'Фото розкладу';
-  links.append(routePhotoLink, schedulePhotoLink);
+  if (route.photo) {
+    const routePhotoLink = document.createElement('a');
+    routePhotoLink.href = route.photo;
+    routePhotoLink.target = '_blank';
+    routePhotoLink.rel = 'noopener';
+    routePhotoLink.textContent = 'Карта маршруту';
+    links.append(routePhotoLink);
+  }
+  if (route.schedulePhoto) {
+    const schedulePhotoLink = document.createElement('a');
+    schedulePhotoLink.href = route.schedulePhoto;
+    schedulePhotoLink.target = '_blank';
+    schedulePhotoLink.rel = 'noopener';
+    schedulePhotoLink.textContent = 'Фото розкладу';
+    links.append(schedulePhotoLink);
+  }
 
   card.append(main, etaBlock, stop, schedule, links);
   return card;
@@ -140,10 +157,15 @@ function createTripCard(trip) {
   if (trip.direction) meta.append(createTextElement('span', '', trip.direction));
   main.append(meta);
 
+  const exactArrivalMinutes = minutesUntilClockTime(trip.arrivalTime);
   const scheduleEntry = Array.isArray(trip.scheduleTimes)
     ? IIDE_ROUTE_DATA.getNextScheduleEntry(trip.scheduleTimes)
     : null;
-  const remainingMinutes = scheduleEntry ? scheduleEntry.minutesUntil : trip.etaMinutes;
+  const remainingMinutes = exactArrivalMinutes !== null
+    ? exactArrivalMinutes
+    : scheduleEntry
+      ? scheduleEntry.minutesUntil
+      : trip.etaMinutes;
   const etaBlock = document.createElement('div');
   etaBlock.className = 'eta-block';
   const eta = document.createElement('div');
@@ -153,7 +175,12 @@ function createTripCard(trip) {
   unit.textContent = 'хв';
   eta.append(unit);
   etaBlock.append(eta);
-  etaBlock.append(createTextElement('div', 'eta-clock', scheduleEntry ? `Відправлення ${scheduleEntry.time}` : `≈ ${formatClock(new Date(Date.now() + remainingMinutes * 60000))}`));
+  const etaClock = trip.arrivalTime
+    ? `Прибуде о ${trip.arrivalTime}`
+    : scheduleEntry
+      ? `Відправлення ${scheduleEntry.time}`
+      : `≈ ${formatClock(new Date(Date.now() + remainingMinutes * 60000))}`;
+  etaBlock.append(createTextElement('div', 'eta-clock', etaClock));
   const status = createTextElement('span', `trip-status${trip.status === 'delayed' ? ' is-delayed' : ''}${trip.status === 'at-stop' ? ' is-at-stop' : ''}`, STATUS_LABELS[trip.status] || STATUS_LABELS['on-time']);
   etaBlock.append(status);
 
