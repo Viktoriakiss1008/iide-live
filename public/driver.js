@@ -9,6 +9,7 @@ const routeNameInput = document.querySelector('#route-name');
 const directionInput = document.querySelector('#direction');
 const nextStopInput = document.querySelector('#next-stop');
 const etaInput = document.querySelector('#eta-minutes');
+const arrivalTimeInput = document.querySelector('#arrival-time');
 const schedulePhotoInput = document.querySelector('#schedule-photo');
 const photoPreview = document.querySelector('#photo-preview');
 const photoImage = document.querySelector('#schedule-photo-preview');
@@ -70,7 +71,8 @@ function renderActiveTrip(trip) {
   activePanel.hidden = !trip;
   if (!trip) return;
   activeName.textContent = trip.routeName;
-  activeSummary.textContent = `${trip.vehicleName ? `Маршрутка ${trip.vehicleName} · ` : ''}${trip.direction ? `${trip.direction} · ` : ''}наступна зупинка: ${trip.nextStop}, прибуття приблизно за ${trip.etaMinutes} хв.`;
+  const arrival = trip.arrivalTime ? `прибуде о ${trip.arrivalTime}` : `прибуття приблизно за ${trip.etaMinutes} хв.`;
+  activeSummary.textContent = `${trip.vehicleName ? `Маршрутка ${trip.vehicleName} · ` : ''}${trip.direction ? `${trip.direction} · ` : ''}наступна зупинка: ${trip.nextStop}, ${arrival}`;
 }
 
 function getDriverTripId() {
@@ -98,6 +100,7 @@ function restoreForm(trip) {
   directionInput.value = trip.direction || '';
   nextStopInput.value = trip.nextStop;
   etaInput.value = String(trip.etaMinutes);
+  arrivalTimeInput.value = trip.arrivalTime || '';
   document.querySelector('#trip-status').value = trip.status || 'on-time';
   scheduleTimes = Array.isArray(trip.scheduleTimes) ? trip.scheduleTimes : [];
   updatePhotoUploaderVisibility();
@@ -113,7 +116,7 @@ async function refreshActiveTrip() {
 }
 
 function updatePhotoUploaderVisibility() {
-  photoUploader.hidden = routeTemplateSelect.value === 'klevan-rivne';
+  photoUploader.hidden = Boolean(routeTemplateSelect.value);
 }
 
 function applyBuiltInRoute() {
@@ -126,7 +129,7 @@ function applyBuiltInRoute() {
 
   routeNameInput.value = route.name;
   directionInput.value = route.directions[0].name;
-  nextStopInput.value = route.directions[0].name.includes('Клевань → Рівне') ? 'Рівне ПВА' : 'Клевань';
+  nextStopInput.value = route.defaultStop || route.directions[0].name;
   scheduleTimes = route.directions[0].times;
   const entry = IIDE_ROUTE_DATA.getNextScheduleEntry(scheduleTimes);
   etaInput.value = String(entry ? entry.minutesUntil : 0);
@@ -142,6 +145,23 @@ routeTemplateSelect.addEventListener('change', () => {
     photoStatus.textContent = '';
     updatePhotoUploaderVisibility();
   }
+});
+
+function minutesUntilClockTime(time) {
+  if (!time) return null;
+  const [hours, minutes] = time.split(':').map(Number);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+  const now = new Date();
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const targetMinutes = hours * 60 + minutes;
+  let difference = targetMinutes - currentMinutes;
+  if (difference < 0) difference += 24 * 60;
+  return difference;
+}
+
+arrivalTimeInput.addEventListener('change', () => {
+  const minutes = minutesUntilClockTime(arrivalTimeInput.value);
+  if (minutes !== null) etaInput.value = String(minutes);
 });
 
 schedulePhotoInput.addEventListener('change', () => {
@@ -217,7 +237,10 @@ form.addEventListener('submit', async (event) => {
     vehicleName: document.querySelector('#vehicle-name').value.trim(),
     direction: directionInput.value.trim(),
     nextStop: nextStopInput.value.trim(),
-    etaMinutes: Number(etaInput.value),
+    arrivalTime: arrivalTimeInput.value,
+    etaMinutes: arrivalTimeInput.value
+      ? minutesUntilClockTime(arrivalTimeInput.value)
+      : Number(etaInput.value),
     status: document.querySelector('#trip-status').value,
     scheduleTimes,
     updatedAt: new Date().toISOString()
@@ -251,6 +274,7 @@ endTripButton.addEventListener('click', async () => {
   routeTemplateSelect.value = '';
   scheduleTimes = [];
   etaInput.value = '10';
+  arrivalTimeInput.value = '';
   photoStatus.textContent = '';
   updatePhotoUploaderVisibility();
   renderActiveTrip(null);
