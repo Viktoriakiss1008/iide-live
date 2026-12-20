@@ -9,7 +9,7 @@ const channelDialog = document.querySelector('#channel-dialog');
 const channelForm = document.querySelector('#channel-form');
 const toast = document.querySelector('#toast');
 
-let selectedRange = 7;
+let selectedRange = 90;
 let channels = readChannels();
 let activeChannel = readActiveChannel();
 let postsCache = readPostsCache();
