@@ -1,10 +1,23 @@
-const STORAGE_KEY = 'minibus-live-board-v1';
 const form = document.querySelector('#driver-form');
 const message = document.querySelector('#driver-message');
 const activePanel = document.querySelector('#active-trip-panel');
 const activeName = document.querySelector('#active-trip-name');
 const activeSummary = document.querySelector('#active-trip-summary');
 const endTripButton = document.querySelector('#end-trip');
+const routeTemplateSelect = document.querySelector('#route-template');
+const routeNameInput = document.querySelector('#route-name');
+const directionInput = document.querySelector('#direction');
+const nextStopInput = document.querySelector('#next-stop');
+const etaInput = document.querySelector('#eta-minutes');
+const schedulePhotoInput = document.querySelector('#schedule-photo');
+const photoPreview = document.querySelector('#photo-preview');
+const photoImage = document.querySelector('#schedule-photo-preview');
+const parsePhotoButton = document.querySelector('#parse-photo');
+const photoStatus = document.querySelector('#photo-status');
+const photoUploader = document.querySelector('#photo-uploader');
+
+let scheduleTimes = [];
+let currentObjectUrl = '';
 
 function setMessage(text, isError = false) {
   message.textContent = text;
@@ -79,12 +92,15 @@ function rememberDriverTripId(id) {
 
 function restoreForm(trip) {
   if (!trip) return;
-  document.querySelector('#route-name').value = trip.routeName;
+  routeTemplateSelect.value = trip.routeTemplate || '';
+  routeNameInput.value = trip.routeName;
   document.querySelector('#vehicle-name').value = trip.vehicleName || '';
-  document.querySelector('#direction').value = trip.direction || '';
-  document.querySelector('#next-stop').value = trip.nextStop;
-  document.querySelector('#eta-minutes').value = String(trip.etaMinutes);
+  directionInput.value = trip.direction || '';
+  nextStopInput.value = trip.nextStop;
+  etaInput.value = String(trip.etaMinutes);
   document.querySelector('#trip-status').value = trip.status || 'on-time';
+  scheduleTimes = Array.isArray(trip.scheduleTimes) ? trip.scheduleTimes : [];
+  updatePhotoUploaderVisibility();
 }
 
 async function refreshActiveTrip() {
@@ -95,6 +111,93 @@ async function refreshActiveTrip() {
   renderActiveTrip(trip);
   if (trip) restoreForm(trip);
 }
+
+function updatePhotoUploaderVisibility() {
+  photoUploader.hidden = routeTemplateSelect.value === 'klevan-rivne';
+}
+
+function applyBuiltInRoute() {
+  const route = IIDE_ROUTE_DATA.getRouteById(routeTemplateSelect.value);
+  if (!route) {
+    scheduleTimes = [];
+    updatePhotoUploaderVisibility();
+    return;
+  }
+
+  routeNameInput.value = route.name;
+  directionInput.value = route.directions[0].name;
+  nextStopInput.value = route.directions[0].name.includes('Клевань → Рівне') ? 'Рівне ПВА' : 'Клевань';
+  scheduleTimes = route.directions[0].times;
+  const entry = IIDE_ROUTE_DATA.getNextScheduleEntry(scheduleTimes);
+  etaInput.value = String(entry ? entry.minutesUntil : 0);
+  photoStatus.textContent = `Додано розклад ${route.name}: ${scheduleTimes.join(', ')}`;
+  updatePhotoUploaderVisibility();
+}
+
+routeTemplateSelect.addEventListener('change', () => {
+  if (routeTemplateSelect.value) {
+    applyBuiltInRoute();
+  } else {
+    scheduleTimes = [];
+    photoStatus.textContent = '';
+    updatePhotoUploaderVisibility();
+  }
+});
+
+schedulePhotoInput.addEventListener('change', () => {
+  const file = schedulePhotoInput.files?.[0];
+  if (!file) {
+    photoPreview.hidden = true;
+    return;
+  }
+  if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+  currentObjectUrl = URL.createObjectURL(file);
+  photoImage.src = currentObjectUrl;
+  photoPreview.hidden = false;
+  photoStatus.textContent = 'Фото вибрано. Натисніть «Розпізнати розклад».';
+});
+
+parsePhotoButton.addEventListener('click', async () => {
+  const file = schedulePhotoInput.files?.[0];
+  if (!file) {
+    photoStatus.textContent = 'Спочатку виберіть фото розкладу.';
+    return;
+  }
+  parsePhotoButton.disabled = true;
+  photoStatus.textContent = 'Розпізнаємо текст і часи на фото…';
+  try {
+    const formData = new FormData();
+    formData.append('apikey', 'helloworld');
+    formData.append('language', 'eng');
+    formData.append('OCREngine', '2');
+    formData.append('file', file);
+    const response = await fetch('https://api.ocr.space/parse/image', {
+      method: 'POST',
+      body: formData
+    });
+    if (!response.ok) throw new Error(`OCR-сервіс повернув статус ${response.status}`);
+    const result = await response.json();
+    if (result.IsErroredOnProcessing || result.OCRExitCode !== 1) {
+      throw new Error(result.ErrorMessage?.join(' ') || 'OCR-сервіс не розпізнав фото');
+    }
+    const text = result.ParsedResults?.[0]?.ParsedText || '';
+    const parsed = IIDE_ROUTE_PARSER.parseScheduleText(text);
+    scheduleTimes = parsed.times;
+    if (parsed.routeName && !routeNameInput.value.trim()) routeNameInput.value = parsed.routeName;
+    if (parsed.stops.length && !nextStopInput.value.trim()) nextStopInput.value = parsed.stops.at(-1);
+    if (parsed.times.length) {
+      const entry = IIDE_ROUTE_DATA.getNextScheduleEntry(parsed.times);
+      etaInput.value = String(entry ? entry.minutesUntil : 0);
+      photoStatus.textContent = `Розпізнано ${parsed.times.length} часів: ${parsed.times.join(', ')}`;
+    } else {
+      photoStatus.textContent = 'Часи не знайдено. Перевірте чіткість фото або введіть час вручну.';
+    }
+  } catch (error) {
+    photoStatus.textContent = `Не вдалося розпізнати фото: ${error.message}`;
+  } finally {
+    parsePhotoButton.disabled = false;
+  }
+});
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -109,12 +212,14 @@ form.addEventListener('submit', async (event) => {
   );
   const trip = {
     id,
-    routeName: document.querySelector('#route-name').value.trim(),
+    routeTemplate: routeTemplateSelect.value,
+    routeName: routeNameInput.value.trim(),
     vehicleName: document.querySelector('#vehicle-name').value.trim(),
-    direction: document.querySelector('#direction').value.trim(),
-    nextStop: document.querySelector('#next-stop').value.trim(),
-    etaMinutes: Number(document.querySelector('#eta-minutes').value),
+    direction: directionInput.value.trim(),
+    nextStop: nextStopInput.value.trim(),
+    etaMinutes: Number(etaInput.value),
     status: document.querySelector('#trip-status').value,
+    scheduleTimes,
     updatedAt: new Date().toISOString()
   };
   if (!Number.isInteger(trip.etaMinutes) || trip.etaMinutes < 0 || trip.etaMinutes > 180) {
@@ -143,9 +248,14 @@ endTripButton.addEventListener('click', async () => {
     setMessage(`Рейс завершено, але активний рейс не вдалося очистити: ${error.message}`, true);
   }
   form.reset();
-  document.querySelector('#eta-minutes').value = '10';
+  routeTemplateSelect.value = '';
+  scheduleTimes = [];
+  etaInput.value = '10';
+  photoStatus.textContent = '';
+  updatePhotoUploaderVisibility();
   renderActiveTrip(null);
   setMessage('Рейс завершено та прибрано з табло.');
 });
 
+updatePhotoUploaderVisibility();
 refreshActiveTrip();
