@@ -30,6 +30,13 @@
 
     <form class="driver-form" id="driver-form">
       <label>
+        <span>Готовий маршрут</span>
+        <select id="route-template" name="routeTemplate">
+          <option value="">Інший маршрут — завантажити фото</option>
+          <option value="klevan-rivne">Клевань — Рівне</option>
+        </select>
+      </label>
+      <label>
         <span>Маршрут</span>
         <input id="route-name" name="routeName" type="text" placeholder="Наприклад, Рівне — Клевань" maxlength="70" required>
       </label>
@@ -47,6 +54,17 @@
         <span>Наступна зупинка</span>
         <input id="next-stop" name="nextStop" type="text" placeholder="Наприклад, Залізничний вокзал" maxlength="70" required>
       </label>
+      <div class="photo-uploader" id="photo-uploader">
+        <label>
+          <span>Фото розкладу іншого маршруту</span>
+          <input id="schedule-photo" name="schedulePhoto" type="file" accept="image/*">
+        </label>
+        <div class="photo-preview" id="photo-preview" hidden>
+          <img id="schedule-photo-preview" alt="Попередній перегляд фото розкладу">
+        </div>
+        <button class="secondary-button" id="parse-photo" type="button">Розпізнати розклад на фото</button>
+        <p class="photo-status" id="photo-status" role="status" aria-live="polite"></p>
+      </div>
       <div class="driver-form-row driver-arrival-row">
         <label>
           <span>Прибуття за, хвилин</span>
@@ -79,6 +97,8 @@
 
     <p class="driver-footnote">Вносьте час за власною оцінкою. Не користуйтеся телефоном під час руху.</p>
   </main>
+  <script src="route-data.js"></script>
+  <script src="route-parser.js"></script>
   <script src="driver.js"></script>
 </body>
 </html>
