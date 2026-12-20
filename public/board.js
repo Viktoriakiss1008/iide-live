@@ -1,4 +1,3 @@
-const STORAGE_KEY = 'minibus-live-board-v1';
 const routeList = document.querySelector('#route-list');
 const searchInput = document.querySelector('#route-search');
 const updatedLabel = document.querySelector('#board-updated');
@@ -43,25 +42,88 @@ function createTextElement(tagName, className, text) {
   return element;
 }
 
+function getNextCatalogDeparture(route) {
+  const entries = route.directions.map((direction) => {
+    const entry = IIDE_ROUTE_DATA.getNextScheduleEntry(direction.times);
+    return entry ? { direction: direction.name, ...entry } : null;
+  }).filter(Boolean);
+  entries.sort((a, b) => a.minutesUntil - b.minutesUntil);
+  return entries[0] || null;
+}
+
+function createCatalogCard(route) {
+  const next = getNextCatalogDeparture(route);
+  const card = document.createElement('article');
+  card.className = 'route-card catalog-route-card';
+  const main = document.createElement('div');
+  main.className = 'route-card-main';
+  main.append(createTextElement('h3', 'route-card-name', route.name));
+  const meta = createTextElement('div', 'route-card-meta', 'Офіційний розклад · маршрут додано');
+  main.append(meta);
+
+  const etaBlock = document.createElement('div');
+  etaBlock.className = 'eta-block';
+  const eta = createTextElement('div', 'eta-time', next ? String(next.minutesUntil) : '—');
+  if (next) {
+    const unit = document.createElement('small');
+    unit.textContent = 'хв';
+    eta.append(unit);
+  }
+  etaBlock.append(eta);
+  etaBlock.append(createTextElement('div', 'eta-clock', next ? `Відправлення ${next.time}` : 'Розклад недоступний'));
+  etaBlock.append(createTextElement('span', 'trip-status', next ? next.direction : 'Маршрут'));
+
+  const stop = document.createElement('div');
+  stop.className = 'route-card-stop';
+  stop.append(document.createTextNode('Наступний рейс: '), createTextElement('strong', '', next ? `${next.direction} · ${next.time}` : route.name));
+
+  const schedule = createTextElement(
+    'div',
+    'route-card-updated',
+    route.directions.map((direction) => `${direction.name}: ${direction.times.join(', ')}`).join(' · ')
+  );
+
+  const links = document.createElement('div');
+  links.className = 'route-card-links';
+  const routePhotoLink = document.createElement('a');
+  routePhotoLink.href = route.photo;
+  routePhotoLink.target = '_blank';
+  routePhotoLink.rel = 'noopener';
+  routePhotoLink.textContent = 'Карта маршруту';
+  const schedulePhotoLink = document.createElement('a');
+  schedulePhotoLink.href = route.schedulePhoto;
+  schedulePhotoLink.target = '_blank';
+  schedulePhotoLink.rel = 'noopener';
+  schedulePhotoLink.textContent = 'Фото розкладу';
+  links.append(routePhotoLink, schedulePhotoLink);
+
+  card.append(main, etaBlock, stop, schedule, links);
+  return card;
+}
+
 async function render() {
   const trips = await readTrips();
   if (!trips) return;
   const query = searchInput.value.trim().toLocaleLowerCase('uk-UA');
+  const catalog = IIDE_ROUTE_DATA.catalog.filter((route) =>
+    `${route.name} ${route.stops.join(' ')}`.toLocaleLowerCase('uk-UA').includes(query)
+  );
   const matchingTrips = trips
     .filter((trip) => `${trip.routeName} ${trip.vehicleName} ${trip.direction} ${trip.nextStop}`
       .toLocaleLowerCase('uk-UA').includes(query))
     .sort((first, second) => Date.parse(second.updatedAt) - Date.parse(first.updatedAt));
 
   routeList.replaceChildren();
-  if (matchingTrips.length === 0) {
+  catalog.forEach((route) => routeList.append(createCatalogCard(route)));
+  matchingTrips.forEach((trip) => routeList.append(createTripCard(trip)));
+
+  if (catalog.length === 0 && matchingTrips.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'board-empty';
     empty.textContent = trips.length === 0
       ? 'Поки немає активних рейсів. Коли водій оновить маршрут, він з’явиться тут.'
       : 'За цим запитом маршруток не знайдено.';
     routeList.append(empty);
-  } else {
-    matchingTrips.forEach((trip) => routeList.append(createTripCard(trip)));
   }
   updatedLabel.textContent = `Табло оновлено о ${formatClock(new Date())}`;
 }
@@ -78,20 +140,20 @@ function createTripCard(trip) {
   if (trip.direction) meta.append(createTextElement('span', '', trip.direction));
   main.append(meta);
 
+  const scheduleEntry = Array.isArray(trip.scheduleTimes)
+    ? IIDE_ROUTE_DATA.getNextScheduleEntry(trip.scheduleTimes)
+    : null;
+  const remainingMinutes = scheduleEntry ? scheduleEntry.minutesUntil : trip.etaMinutes;
   const etaBlock = document.createElement('div');
   etaBlock.className = 'eta-block';
   const eta = document.createElement('div');
-  const estimatedArrival = Date.parse(trip.updatedAt) + trip.etaMinutes * 60000;
-  const etaExpired = estimatedArrival <= Date.now();
-  eta.className = `eta-time${etaExpired ? ' eta-expired' : ''}`;
-  const remainingMinutes = Math.max(0, trip.etaMinutes - Math.floor((Date.now() - Date.parse(trip.updatedAt)) / 60000));
-  eta.append(document.createTextNode(etaExpired ? 'Час минув' : String(remainingMinutes)));
-  if (remainingMinutes > 0) {
-    const unit = document.createElement('small');
-    unit.textContent = 'хв';
-    eta.append(unit);
-  }
-  etaBlock.append(eta, createTextElement('div', 'eta-clock', `≈ ${formatClock(new Date(estimatedArrival))}`));
+  eta.className = 'eta-time';
+  eta.append(document.createTextNode(String(remainingMinutes)));
+  const unit = document.createElement('small');
+  unit.textContent = 'хв';
+  eta.append(unit);
+  etaBlock.append(eta);
+  etaBlock.append(createTextElement('div', 'eta-clock', scheduleEntry ? `Відправлення ${scheduleEntry.time}` : `≈ ${formatClock(new Date(Date.now() + remainingMinutes * 60000))}`));
   const status = createTextElement('span', `trip-status${trip.status === 'delayed' ? ' is-delayed' : ''}${trip.status === 'at-stop' ? ' is-at-stop' : ''}`, STATUS_LABELS[trip.status] || STATUS_LABELS['on-time']);
   etaBlock.append(status);
 
@@ -104,9 +166,6 @@ function createTripCard(trip) {
 }
 
 searchInput.addEventListener('input', render);
-window.addEventListener('storage', (event) => {
-  if (event.key === STORAGE_KEY) render();
-});
 document.addEventListener('keydown', (event) => {
   if (event.key === '/' && document.activeElement !== searchInput) {
     event.preventDefault();
