@@ -3,25 +3,45 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#17233a">
+  <meta name="theme-color" content="#120925">
   <title>Telegram аналітика</title>
   <link rel="stylesheet" href="telegram.css">
 </head>
 <body>
   <main class="shell">
     <header class="topbar">
-      <div>
-        <span class="eyebrow" id="channel-name">@IT_2026_stydentka</span>
-        <h1>Аналітика каналу</h1>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">✦</span>
+        <div>
+          <span class="eyebrow">Telegram intelligence</span>
+          <h1>Аналітика каналів</h1>
+        </div>
       </div>
-      <button class="icon-button" id="add-post" type="button" aria-label="Оновити дані">
+      <button class="icon-button" id="refresh-channel" type="button" aria-label="Оновити дані" title="Оновити дані">
         <span aria-hidden="true">↻</span>
       </button>
     </header>
 
+    <section class="channel-panel" aria-label="Вибір каналу">
+      <div class="channel-current">
+        <span class="channel-dot" aria-hidden="true"></span>
+        <div>
+          <span class="panel-kicker">Поточний канал</span>
+          <strong id="channel-name">@IT_2026_stydentka</strong>
+        </div>
+      </div>
+      <div class="channel-actions">
+        <label class="channel-select-wrap">
+          <span class="sr-only">Канал для аналітики</span>
+          <select id="channel-select" aria-label="Канал для аналітики"></select>
+        </label>
+        <button class="secondary-button" id="open-channel-dialog" type="button">+ Додати канал</button>
+      </div>
+    </section>
+
     <aside class="privacy-note">
-      <strong>Приватність Telegram</strong>
-      <span>Система показує лише загальні лічильники переглядів і реакцій. Telegram не надає імена користувачів для переглядів публічних дописів.</span>
+      <strong>Що показує Telegram</strong>
+      <span>Публічні перегляди та реакції дописів. Імена користувачів, які переглянули публічний допис, Telegram не надає.</span>
     </aside>
 
     <section class="range-row" aria-label="Період">
@@ -72,38 +92,21 @@
     </section>
   </main>
 
-  <dialog id="post-dialog">
-    <form id="post-form" method="dialog">
+  <dialog id="channel-dialog">
+    <form id="channel-form" method="dialog">
       <div class="dialog-heading">
         <div>
-          <span class="panel-kicker">Новий запис</span>
-          <h2>Показники допису</h2>
+          <span class="panel-kicker">Новий канал</span>
+          <h2>Додати Telegram канал</h2>
         </div>
-        <button class="close-button" id="close-dialog" type="button" aria-label="Закрити">×</button>
+        <button class="close-button" id="close-channel-dialog" type="button" aria-label="Закрити">×</button>
       </div>
       <label>
-        <span>Назва допису</span>
-        <input id="post-title" type="text" maxlength="100" required placeholder="Наприклад: Новий проєкт">
+        <span>Посилання або @username</span>
+        <input id="channel-link" type="text" maxlength="120" required placeholder="https://t.me/music_ua_viktos">
       </label>
-      <label>
-        <span>Дата</span>
-        <input id="post-date" type="date" required>
-      </label>
-      <div class="form-row">
-        <label>
-          <span>Перегляди</span>
-          <input id="post-views" type="number" min="0" required>
-        </label>
-        <label>
-          <span>Реакції</span>
-          <input id="post-reactions" type="number" min="0" required>
-        </label>
-      </div>
-      <label>
-        <span>Переходи за посиланнями</span>
-        <input id="post-clicks" type="number" min="0" value="0" required>
-      </label>
-      <button class="primary-button" type="submit">Зберегти показники</button>
+      <p class="form-help">Підтримуються посилання t.me, @username та ім’я каналу.</p>
+      <button class="primary-button" type="submit">Додати та показати аналітику</button>
     </form>
   </dialog>
 
